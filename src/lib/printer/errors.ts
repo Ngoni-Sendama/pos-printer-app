@@ -20,6 +20,26 @@ export function toPrinterError(error: unknown): PrinterError {
 }
 
 /**
+ * Native paths report failures inconsistently — sometimes a plain string,
+ * sometimes an `ErrorInfo` object with `message`/`suggestion`. Normalise
+ * either shape (this is what `testConnection` and `print` hand back).
+ */
+export function describeFailure(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && value.trim().length > 0) return value;
+
+  if (value && typeof value === 'object') {
+    const record = value as { message?: unknown; suggestion?: unknown };
+    if (typeof record.message === 'string' && record.message.length > 0) {
+      return typeof record.suggestion === 'string' && record.suggestion.length > 0
+        ? `${record.message} — ${record.suggestion}`
+        : record.message;
+    }
+  }
+
+  return fallback;
+}
+
+/**
  * `testConnection` reports failures differently depending on the native path
  * (an `ErrorInfo` object, or a plain string from the Android transport), so
  * normalise it here.
@@ -29,18 +49,5 @@ export function describeTestResult(result: TestResult): { ok: boolean; message: 
     return { ok: true, message: `Reachable${result.deviceName ? ` — ${result.deviceName}` : ''}` };
   }
 
-  const error: unknown = result.error;
-  if (typeof error === 'string') return { ok: false, message: error };
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = (error as { message: unknown }).message;
-    if (typeof message === 'string') {
-      const suggestion = (error as { suggestion?: unknown }).suggestion;
-      return {
-        ok: false,
-        message: typeof suggestion === 'string' ? `${message} — ${suggestion}` : message,
-      };
-    }
-  }
-
-  return { ok: false, message: 'Could not reach the printer' };
+  return { ok: false, message: describeFailure(result.error, 'Could not reach the printer') };
 }

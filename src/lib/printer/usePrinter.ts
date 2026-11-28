@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ThermalPrinter, {
+  type Node,
   type Device,
+  type PrinterOptions,
   type ScanResult,
   type TestResult,
 } from 'react-native-thermal-printer-driver';
 
 import { toTransportAddress } from './address';
-import { toPrinterError } from './errors';
+import { describeFailure, toPrinterError } from './errors';
 import {
   checkPrinterPermissions,
   requestPrinterPermissions,
@@ -18,7 +20,8 @@ export type PrinterStatus =
   | 'scanning'
   | 'connecting'
   | 'connected'
-  | 'disconnecting';
+  | 'disconnecting'
+  | 'printing';
 
 export type PrinterError = {
   code: string;
@@ -192,6 +195,39 @@ export function usePrinter() {
 
   const clearError = useCallback(() => setError(null), []);
 
+  /**
+   * Print a document (array of ESC/POS nodes) to the connected printer.
+   * The pool reuses the live socket, so this is just a write.
+   *
+   * @returns whether the job was accepted by the printer.
+   */
+  const print = useCallback(async (nodes: Node[], options?: PrinterOptions): Promise<boolean> => {
+    const target = deviceRef.current;
+    if (!target) return false;
+
+    setError(null);
+    setStatus('printing');
+
+    try {
+      const result = await ThermalPrinter.print(toTransportAddress(target), nodes, options);
+      if (!result.success) {
+        setError({
+          code: 'PRINT_FAILED',
+          message: describeFailure(result.error, 'The printer rejected the job.'),
+        });
+        return false;
+      }
+      return true;
+    } catch (caught) {
+      setError(toPrinterError(caught));
+      return false;
+    } finally {
+      // Only restore `connected` if nothing (e.g. an unexpected disconnect)
+      // moved the state machine along while we were printing.
+      setStatus((current) => (current === 'printing' ? 'connected' : current));
+    }
+  }, []);
+
   return {
     permissions,
     status,
@@ -200,12 +236,13 @@ export function usePrinter() {
     device,
     error,
     testResult,
-    isBusy: status === 'scanning' || status === 'connecting' || status === 'disconnecting',
+    isBusy: status === 'scanning' || status === 'connecting' || status === 'disconnecting' || status === 'printing',
     ensurePermissions,
     scan,
     connect,
     disconnect,
     testConnection,
+    print,
     clearError,
   };
 }

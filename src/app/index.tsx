@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -7,6 +8,7 @@ import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { describeTestResult } from '@/lib/printer/errors';
+import { testReceipt, type PaperWidth } from '@/lib/printer/receipt';
 import { usePrinter, type PrinterStatus } from '@/lib/printer/usePrinter';
 
 const STATUS_LABEL: Record<PrinterStatus, string> = {
@@ -15,6 +17,7 @@ const STATUS_LABEL: Record<PrinterStatus, string> = {
   connecting: 'Connecting…',
   connected: 'Connected',
   disconnecting: 'Disconnecting…',
+  printing: 'Printing…',
 };
 
 function openBluetoothSettings() {
@@ -25,12 +28,24 @@ function openBluetoothSettings() {
 export default function ConnectScreen() {
   const theme = useTheme();
   const printer = usePrinter();
+  const [paperWidth, setPaperWidth] = useState<PaperWidth>(58);
+  const [cutAfterPrint, setCutAfterPrint] = useState(false);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
 
   const isScanning = printer.status === 'scanning';
   const isConnected = printer.status === 'connected';
+  const isPrinting = printer.status === 'printing';
   const isBusy = printer.isBusy;
   const hasResults = printer.paired.length > 0 || printer.found.length > 0;
   const test = printer.testResult ? describeTestResult(printer.testResult) : null;
+
+  async function handlePrintTest() {
+    const ok = await printer.print(
+      testReceipt({ paperWidth, cut: cutAfterPrint }),
+      { paperWidthMm: paperWidth },
+    );
+    if (ok) setPrintedAt(new Date().toLocaleTimeString());
+  }
 
   return (
     <ThemedView style={styles.container}>
@@ -169,11 +184,45 @@ export default function ConnectScreen() {
               </ThemedText>
             ) : null}
 
+            <View style={styles.selectorRow}>
+              <Button
+                label="58mm"
+                variant={paperWidth === 58 ? 'primary' : 'secondary'}
+                onPress={() => setPaperWidth(58)}
+                style={styles.selectorButton}
+              />
+              <Button
+                label="80mm"
+                variant={paperWidth === 80 ? 'primary' : 'secondary'}
+                onPress={() => setPaperWidth(80)}
+                style={styles.selectorButton}
+              />
+              <Button
+                label={cutAfterPrint ? 'Cut: on' : 'Cut: off'}
+                variant={cutAfterPrint ? 'primary' : 'secondary'}
+                onPress={() => setCutAfterPrint((current) => !current)}
+                style={styles.selectorButton}
+              />
+            </View>
+
+            <Button
+              label="Print test receipt"
+              loading={isPrinting}
+              disabled={isBusy && !isPrinting}
+              onPress={handlePrintTest}
+            />
+
+            {printedAt && !printer.error ? (
+              <ThemedText type="small" themeColor="accent">
+                ✓ Test receipt printed at {printedAt}
+              </ThemedText>
+            ) : null}
+
             <View style={styles.connectedActions}>
               <Button
                 label="Test connection"
                 variant="secondary"
-                loading={isBusy}
+                loading={isBusy && !isPrinting}
                 onPress={() => printer.testConnection()}
                 style={styles.connectedButton}
               />
@@ -304,6 +353,16 @@ const styles = StyleSheet.create({
   },
   testResult: {
     marginTop: Spacing.one,
+  },
+  selectorRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  selectorButton: {
+    flex: 1,
+    minHeight: 36,
+    paddingHorizontal: Spacing.one,
   },
   connectedActions: {
     flexDirection: 'row',
