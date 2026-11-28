@@ -8,8 +8,9 @@ import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { describeTestResult } from '@/lib/printer/errors';
+import { usePrinterConnection } from '@/lib/printer/printer-context';
 import { testReceipt, type PaperWidth } from '@/lib/printer/receipt';
-import { usePrinter, type PrinterStatus } from '@/lib/printer/usePrinter';
+import type { PrinterStatus } from '@/lib/printer/usePrinter';
 
 const STATUS_LABEL: Record<PrinterStatus, string> = {
   idle: 'Not connected',
@@ -27,7 +28,7 @@ function openBluetoothSettings() {
 
 export default function ConnectScreen() {
   const theme = useTheme();
-  const printer = usePrinter();
+  const printer = usePrinterConnection();
   const [paperWidth, setPaperWidth] = useState<PaperWidth>(58);
   const [cutAfterPrint, setCutAfterPrint] = useState(false);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
