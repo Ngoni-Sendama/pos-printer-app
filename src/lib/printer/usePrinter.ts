@@ -5,6 +5,7 @@ import ThermalPrinter, {
   type TestResult,
 } from 'react-native-thermal-printer-driver';
 
+import { toTransportAddress } from './address';
 import { toPrinterError } from './errors';
 import {
   checkPrinterPermissions,
@@ -77,9 +78,11 @@ export function usePrinter() {
   }, []);
 
   // React to the printer dropping out (Bluetooth toggled, out of range).
+  // The native event carries the transport-prefixed address we connected with.
   useEffect(() => {
     const subscription = ThermalPrinter.onConnectionChanged((event) => {
-      if (event.connected || deviceRef.current?.address !== event.address) return;
+      const current = deviceRef.current;
+      if (event.connected || !current || toTransportAddress(current) !== event.address) return;
       deviceRef.current = null;
       setDevice(null);
       setStatus('idle');
@@ -145,7 +148,7 @@ export function usePrinter() {
 
       setStatus('connecting');
       try {
-        await ThermalPrinter.connect(target.address, { timeout: CONNECT_TIMEOUT_MS });
+        await ThermalPrinter.connect(toTransportAddress(target), { timeout: CONNECT_TIMEOUT_MS });
         selectDevice(target);
         setStatus('connected');
       } catch (caught) {
@@ -162,7 +165,7 @@ export function usePrinter() {
     setStatus('disconnecting');
 
     try {
-      await ThermalPrinter.disconnect(target?.address);
+      await ThermalPrinter.disconnect(target ? toTransportAddress(target) : undefined);
     } catch (caught) {
       setError(toPrinterError(caught));
     } finally {
@@ -180,7 +183,7 @@ export function usePrinter() {
     setTestResult(null);
 
     try {
-      const result = await ThermalPrinter.testConnection(target.address);
+      const result = await ThermalPrinter.testConnection(toTransportAddress(target));
       setTestResult(result);
     } catch (caught) {
       setError(toPrinterError(caught));

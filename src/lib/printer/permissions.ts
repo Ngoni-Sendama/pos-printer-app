@@ -6,13 +6,15 @@ import { PermissionsAndroid, Platform } from 'react-native';
  * The config plugin in `app.json` already declares every permission in the
  * manifest — the dangerous ones still have to be granted at runtime:
  *
- * - Android 12+ (API 31+): `BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT`. Location is
- *   NOT required — we only use discovery to find printers, never to derive the
- *   device's physical location.
- * - Android 6–11: `ACCESS_FINE_LOCATION`, which Android requires for
- *   `BluetoothAdapter.startDiscovery()`. The legacy `BLUETOOTH` /
- *   `BLUETOOTH_ADMIN` permissions are *normal* permissions: they are granted
- *   at install time, so they are never prompted for.
+ * - Android 12+ (API 31+): `BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT`.
+ * - ALL API levels: `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`.
+ *   AOSP dropped the location requirement for discovery on Android 12, but
+ *   OEM builds (observed on Xiaomi/MIUI, Android 13) still make
+ *   `BluetoothAdapter.startDiscovery()` return `false` when the location
+ *   permission is denied — and our manifest declares `BLUETOOTH_SCAN`
+ *   *without* `neverForLocation`, so location is fair game to ask for.
+ *   The legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` permissions are *normal*
+ *   permissions granted at install time, so they are never prompted for.
  */
 export type PermissionState = 'unknown' | 'granted' | 'denied' | 'unsupported';
 
@@ -25,14 +27,20 @@ function isAndroid12OrNewer(): boolean {
 }
 
 function requiredPermissions(): AndroidPermission[] {
+  const location: AndroidPermission[] = [
+    PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+    PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+  ];
+
   if (isAndroid12OrNewer()) {
     return [
+      ...location,
       PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
       PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
     ];
   }
 
-  return [PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION];
+  return location;
 }
 
 function toState(results: Record<string, string>): PermissionState {

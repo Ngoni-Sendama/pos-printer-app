@@ -237,6 +237,8 @@ Each milestone = one PR-sized change, lint + `npx tsc --noEmit` green before mer
 | Risk | Mitigation |
 |---|---|
 | Printer driver v0.1.x incompatible with RN 0.88 / New Arch | Isolated behind `PrinterDriver` interface; fallback to `expo-bluetooth-thermal-printer`, or worst case a local Expo module writing RFCOMM bytes ourselves |
+| **Driver address mismatch (found 2026-11-28):** `connect()` parses `scheme:target` (`bt:MAC` / `ble:MAC` / `lan:host:port`) but `scan()` returns a bare MAC → `Unknown transport scheme '10'` | Normalised in `src/lib/printer/address.ts` (the single place that knows the format); worth reporting upstream — their README passes `printer.address` raw, which cannot work |
+| **OEM location gating (found 2026-11-28):** AOSP dropped the location requirement for `startDiscovery()` on Android 12, but Xiaomi/MIUI (Android 13, tested) still returns `false` when location is denied | `permissions.ts` requests `ACCESS_FINE/COARSE_LOCATION` on **all** API levels, with a comment explaining why |
 | SPP pairing must happen in system settings (app can't bond on Android 13+) | Deep-link to Bluetooth settings + clear copy; treat "paired?" as a first-class UI state |
 | Scan gun keystrokes stolen by another focused input | Focus guard in `useScanGun`; re-focus on blur/app foreground; log when scans are being ignored |
 | Soft keyboard opening over the demo | `showSoftInputOnFocus={false}` + `KeyboardAvoidingView` |
