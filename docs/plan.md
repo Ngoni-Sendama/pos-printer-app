@@ -229,6 +229,7 @@ Each milestone = one PR-sized change, lint + `npx tsc --noEmit` green before mer
 - **Manual hardware matrix** (documented in README):
   - Printers: **Niyama BT-58** (58 mm) and the **all-in-one barcode printer + scanner** — both verified: scan · connect · test · print.
   - Scanner: the all-in-one's **HID side** (`BarCode Scanner HID`), paired once in Android Bluetooth settings and then global — it types into any focused input in any app; no in-app connection. Manual typing is the fallback test.
+  - **NFC card scanner:** tested working through the same HID capture path (record `295C9E5D`) — keyboard-wedge readers are input-device agnostic, so `useScanGun` needed no changes.
   - Other bonded/scan-list devices are Bluetooth speakers and are ignored.
 - **Dev without hardware**: mock driver prints to console + on-screen "paper preview"; scans can be typed into the Scan target bar (this is also the accessibility story).
 - `npx expo lint`, `npx tsc --noEmit`, `npx expo-doctor` pass before each milestone closes.
