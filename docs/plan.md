@@ -77,6 +77,8 @@ Receipt layout lives in `src/lib/printer/receipt.ts` (pure functions: `TodoListR
 
 A scan gun configured as a keyboard emits: `chars…` rapidly (< 20 ms apart) then a terminator (Enter / Tab).
 
+**How the hardware actually works (confirmed with the all-in-one unit):** the scanner is paired **once in Android's Bluetooth settings** and is then a *global* input device — it types into whatever input has focus **in any app** (our app, a browser, a notes app). There is no scanner "connection" for the app to manage: no scan/connect/disconnect API, no socket, nothing that mirrors the printer flow on the Connect tab. Everything the app does is **capture and interpret keystrokes**.
+
 | Option | Pros | Cons |
 |---|---|---|
 | **Focused capture input (pick)** | Zero extra native deps, works in any build, standard POS pattern | Needs care so it stays focused and the soft keyboard stays hidden |
@@ -225,8 +227,9 @@ Each milestone = one PR-sized change, lint + `npx tsc --noEmit` green before mer
 
 - **Unit (Jest)**: scan buffer parsing (gap, terminator, min length, dedupe), receipt builder output, todo store reducers. Pure logic is written to be testable without native modules (driver behind an interface with a mock).
 - **Manual hardware matrix** (documented in README):
-  - Printers: at least one 58 mm SPP printer (e.g. RPP02N / POS-5802 class) + one 80 mm if available.
-  - Scanner: one USB-OTG or BT scan gun, configured to "CR" suffix; plus manual typing as a fallback test.
+  - Printers: **Niyama BT-58** (58 mm) and the **all-in-one barcode printer + scanner** — both verified: scan · connect · test · print.
+  - Scanner: the all-in-one's **HID side** (`BarCode Scanner HID`), paired once in Android Bluetooth settings and then global — it types into any focused input in any app; no in-app connection. Manual typing is the fallback test.
+  - Other bonded/scan-list devices are Bluetooth speakers and are ignored.
 - **Dev without hardware**: mock driver prints to console + on-screen "paper preview"; scans can be typed into the Scan target bar (this is also the accessibility story).
 - `npx expo lint`, `npx tsc --noEmit`, `npx expo-doctor` pass before each milestone closes.
 
@@ -251,7 +254,11 @@ Each milestone = one PR-sized change, lint + `npx tsc --noEmit` green before mer
 
 1. **Unknown scanned code → auto-add.** A code with no match creates a new row immediately (label defaults to the code), highlighted like a match. No confirm step.
 2. **Matched scan → select + increment qty.** The row is highlighted/scrolled into view and `qty` increments (subject to the 1500 ms dedupe window).
-3. **Hardware on hand:** a Bluetooth thermal printer and a HID scan gun — both are available for the M4–M7 verification matrix, so the README gets a real "tested with" line.
+3. **Hardware (confirmed 2026-11-28):**
+   - **Niyama BT-58** — 58 mm Bluetooth receipt printer. ✅ verified: scan, connect, test, print.
+   - **All-in-one barcode printer + scanner** — one physical unit with two Bluetooth identities: `Barcode+Printer` (SPP, prints) and `BarCode Scanner HID` (HID, scans). ✅ printing verified.
+   - **Scanner setup is independent of the app:** it is paired once in Android's Bluetooth settings and then works as a *global* keyboard in any app (our app, browsers, …) — no in-app connection, no connect flow. The Scanner tab only captures keystrokes (§3.3).
+   - Other devices in the scan list are Bluetooth speakers and are ignored.
 
 Still open (non-blocking, decide during the milestone noted):
 
