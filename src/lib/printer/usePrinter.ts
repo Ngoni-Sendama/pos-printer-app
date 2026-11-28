@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import ThermalPrinter, {
+  type Device,
+  type ScanResult,
+  type TestResult,
+} from 'react-native-thermal-printer-driver';
+
+import { toPrinterError } from './errors';
+import {
+  checkPrinterPermissions,
+  requestPrinterPermissions,
+  type PermissionState,
+} from './permissions';
+
+export type PrinterStatus =
+  | 'idle'
+  | 'scanning'
+  | 'connecting'
+  | 'connected'
+  | 'disconnecting';
+
+export type PrinterError = {
+  code: string;
+  message: string;
+  suggestion?: string;
+};
+
+const CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * Connection-only state machine around `react-native-thermal-printer-driver`:
+ *
+ *   idle → scanning → idle (results)
+ *   idle → connecting → connected → disconnecting → idle
+ *
+ * Printing (M5) will build on top of the `connected` state.
+ */
+export function usePrinter() {
+  const [permissions, setPermissions] = useState<PermissionState>('unknown');
+  const [status, setStatus] = useState<PrinterStatus>('idle');
+  const [paired, setPaired] = useState<Device[]>([]);
+  const [found, setFound] = useState<Device[]>([]);
+  const [device, setDevice] = useState<Device | null>(null);
+  const [error, setError] = useState<PrinterError | null>(null);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+
+  const deviceRef = useRef<Device | null>(null);
+  const scanIdRef = useRef(0);
+  const isScanningRef = useRef(false);
+
+  const selectDevice = useCallback((next: Device | null) => {
+    deviceRef.current = next;
+    setDevice(next);
+  }, []);
+
+  // Read permission state on mount without prompting.
+  useEffect(() => {
+    let active = true;
+    checkPrinterPermissions().then((state) => {
+      if (active) setPermissions(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Surface devices as they are discovered (the scan promise only resolves
+  // once discovery finishes, which can take ~12 s).
+  useEffect(() => {
+    const subscription = ThermalPrinter.onDeviceFound((device) => {
+      if (!isScanningRef.current) return;
+      setFound((current) =>
+        current.some((entry) => entry.address === device.address) ? current : [...current, device],
+      );
+    });
+    return () => subscription.remove();
+  }, []);
+
+  // React to the printer dropping out (Bluetooth toggled, out of range).
+  useEffect(() => {
+    const subscription = ThermalPrinter.onConnectionChanged((event) => {
+      if (event.connected || deviceRef.current?.address !== event.address) return;
+      deviceRef.current = null;
+      setDevice(null);
+      setStatus('idle');
+      setError({ code: 'DISCONNECTED', message: 'The printer disconnected.' });
+    });
+    return () => subscription.remove();
+  }, []);
+
+  /** Returns true when it is safe to touch the Bluetooth APIs. */
+  const ensurePermissions = useCallback(async (): Promise<boolean> => {
+    const current = await checkPrinterPermissions();
+    if (current === 'granted') {
+      setPermissions('granted');
+      return true;
+    }
+
+    const next = await requestPrinterPermissions();
+    setPermissions(next);
+
+    if (next !== 'granted') {
+      setError({
+        code: 'PERMISSION_DENIED',
+        message: 'Bluetooth permission was denied.',
+        suggestion: 'Grant the permission in Android Settings → Apps → this app → Permissions.',
+      });
+    }
+    return next === 'granted';
+  }, []);
+
+  const scan = useCallback(async () => {
+    setError(null);
+    setTestResult(null);
+
+    if (!(await ensurePermissions())) return;
+
+    const scanId = ++scanIdRef.current;
+    isScanningRef.current = true;
+    setStatus('scanning');
+    setFound([]);
+
+    try {
+      const result: ScanResult = await ThermalPrinter.scan();
+      if (scanIdRef.current !== scanId) return;
+      setPaired(result.paired);
+      setFound(result.found);
+    } catch (caught) {
+      if (scanIdRef.current !== scanId) return;
+      setError(toPrinterError(caught));
+    } finally {
+      if (scanIdRef.current === scanId) {
+        isScanningRef.current = false;
+        setStatus((current) => (current === 'scanning' ? 'idle' : current));
+      }
+    }
+  }, [ensurePermissions]);
+
+  const connect = useCallback(
+    async (target: Device) => {
+      setError(null);
+      setTestResult(null);
+
+      if (!(await ensurePermissions())) return;
+
+      setStatus('connecting');
+      try {
+        await ThermalPrinter.connect(target.address, { timeout: CONNECT_TIMEOUT_MS });
+        selectDevice(target);
+        setStatus('connected');
+      } catch (caught) {
+        setStatus('idle');
+        setError(toPrinterError(caught));
+      }
+    },
+    [ensurePermissions, selectDevice],
+  );
+
+  const disconnect = useCallback(async () => {
+    const target = deviceRef.current;
+    setError(null);
+    setStatus('disconnecting');
+
+    try {
+      await ThermalPrinter.disconnect(target?.address);
+    } catch (caught) {
+      setError(toPrinterError(caught));
+    } finally {
+      selectDevice(null);
+      setTestResult(null);
+      setStatus('idle');
+    }
+  }, [selectDevice]);
+
+  const testConnection = useCallback(async () => {
+    const target = deviceRef.current;
+    if (!target) return;
+
+    setError(null);
+    setTestResult(null);
+
+    try {
+      const result = await ThermalPrinter.testConnection(target.address);
+      setTestResult(result);
+    } catch (caught) {
+      setError(toPrinterError(caught));
+    }
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  return {
+    permissions,
+    status,
+    paired,
+    found,
+    device,
+    error,
+    testResult,
+    isBusy: status === 'scanning' || status === 'connecting' || status === 'disconnecting',
+    ensurePermissions,
+    scan,
+    connect,
+    disconnect,
+    testConnection,
+    clearError,
+  };
+}
